@@ -38,11 +38,9 @@ enum AppRuntimeInfo {
         bundleIdentifier == productionBundleIdentifier
     }
 
-    static var isSigned: Bool {
-        signingCertificates.isEmpty == false
-    }
+    static let isSigned = signingCertificates.isEmpty == false
 
-    static var hasWeatherKitEntitlement: Bool {
+    static let hasWeatherKitEntitlement: Bool = {
         guard let task = SecTaskCreateFromSelf(nil) else {
             return false
         }
@@ -50,7 +48,7 @@ enum AppRuntimeInfo {
         let key = "com.apple.developer.weatherkit" as CFString
         let value = SecTaskCopyValueForEntitlement(task, key, nil)
         return (value as? Bool) == true
-    }
+    }()
 
     static var buildFlavorDescription: String {
         var parts = ["v\(marketingVersion) (\(buildNumber))"]
@@ -121,11 +119,11 @@ enum AppRuntimeInfo {
         return .directSparkle
     }
 
-    static var applicationIconImage: NSImage {
+    @MainActor static let applicationIconImage: NSImage = {
         let image = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
         image.size = NSSize(width: 512, height: 512)
         return image
-    }
+    }()
 
     private static var isAppStoreBuild: Bool {
         guard let receiptURL = Bundle.main.appStoreReceiptURL else {

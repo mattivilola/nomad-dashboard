@@ -786,6 +786,7 @@ One click from the menu bar keeps the Mac awake for exactly as long as needed, t
 - Supports configurable refresh cadence and history retention
 - Slows hidden menu-bar background refreshes automatically to reduce battery impact
 - Uses actual window visibility to suspend display-only work when hidden or minimized; automatic refresh feedback stays still, and decorative motion stops on battery
+- Releases the dashboard panel’s views when the menu closes and rebuilds them from current readings when it reopens
 - Retains a bounded local cache of selected remote dashboard content for a more useful offline or temporarily disconnected view
 - Supports dashboard card reordering
 - Supports dashboard card width customization

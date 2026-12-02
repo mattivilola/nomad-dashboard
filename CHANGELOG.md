@@ -17,7 +17,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- _Nothing yet_
+- Reduce memory buildup by releasing the dashboard panel when it closes and limiting interface updates to the windows that need them.
 
 
 ## [0.22.0] - 2026-11-10

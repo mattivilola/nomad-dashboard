@@ -3,6 +3,8 @@ import NomadCore
 import SwiftUI
 
 public struct DashboardPanelView: View {
+    public static let panelSize = CGSize(width: 430, height: 640)
+
     private let snapshot: DashboardSnapshot
     private let overviewContent: AnyView?
     private let sectionActivity: [DashboardDataSection: DashboardSectionActivity]
@@ -270,7 +272,7 @@ public struct DashboardPanelView: View {
                 }
             }
         }
-        .frame(width: 430, height: 640)
+        .frame(width: Self.panelSize.width, height: Self.panelSize.height)
         .environment(\.nomadLowImpact, resourcePolicy.reducesBackgroundWork || snapshot.power.snapshot?.state == .battery)
         .onChange(of: dashboardCardOrder) { _, newValue in
             let sanitizedOrder = DashboardCardID.sanitizedOrder(newValue)

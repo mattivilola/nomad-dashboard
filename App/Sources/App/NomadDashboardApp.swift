@@ -7,16 +7,18 @@ import SwiftUI
 @main
 struct NomadDashboardApp: App {
     @NSApplicationDelegateAdaptor(NomadAppDelegate.self) private var appDelegate
-    @StateObject private var settingsStore: AppSettingsStore
-    @StateObject private var snapshotStore: DashboardSnapshotStore
-    @StateObject private var locationStore: CurrentLocationStore
-    @StateObject private var launchAtLoginController: LaunchAtLoginController
-    @StateObject private var timeTrackingController: ProjectTimeTrackingController
-    @StateObject private var keepAwakeController: KeepAwakeController
-    @StateObject private var settingsNavigationController: SettingsNavigationController
-    @StateObject private var lifeController: NomadLifeController
+    // App-owned services outlive their windows. Each surface observes only the services it displays.
+    private let settingsStore: AppSettingsStore
+    private let snapshotStore: DashboardSnapshotStore
+    private let locationStore: CurrentLocationStore
+    private let launchAtLoginController: LaunchAtLoginController
+    private let timeTrackingController: ProjectTimeTrackingController
+    private let keepAwakeController: KeepAwakeController
+    private let settingsNavigationController: SettingsNavigationController
+    private let lifeController: NomadLifeController
+    private let nomadsCurrentCity: NomadsCurrentCityController
+    // Its initial location request can use NSApp, which SwiftUI creates after App.init.
     @StateObject private var runtimeCoordinator: NomadRuntimeCoordinator
-    @StateObject private var nomadsCurrentCity: NomadsCurrentCityController
     private let analytics: AppAnalytics
     private let nomadsCityProvider: NomadsCityProvider
     private let widgetSnapshotPublisher: WidgetSnapshotPublisher
@@ -88,13 +90,13 @@ struct NomadDashboardApp: App {
             storageURL: applicationSupportDirectory.appendingPathComponent("nomads-current-city.json"),
             preferencesKey: "\(storageNamespace.settingsKey).NomadsCurrentCity"
         )
-        _nomadsCurrentCity = StateObject(wrappedValue: nomadsCurrentCity)
+        self.nomadsCurrentCity = nomadsCurrentCity
         let locationStore = CurrentLocationStore()
         let lifeController = NomadLifeController(storageURL: applicationSupportDirectory.appendingPathComponent("workplace-diary.json"), preferencesKey: "\(storageNamespace.settingsKey).NomadLife")
-        _settingsStore = StateObject(wrappedValue: settingsStore)
-        _snapshotStore = StateObject(wrappedValue: snapshotStore)
-        _locationStore = StateObject(wrappedValue: locationStore)
-        _lifeController = StateObject(wrappedValue: lifeController)
+        self.settingsStore = settingsStore
+        self.snapshotStore = snapshotStore
+        self.locationStore = locationStore
+        self.lifeController = lifeController
         _runtimeCoordinator = StateObject(wrappedValue: NomadRuntimeCoordinator(
             snapshotStore: snapshotStore,
             locationStore: locationStore,
@@ -104,10 +106,10 @@ struct NomadDashboardApp: App {
             life: lifeController,
             nomadsCurrentCity: nomadsCurrentCity
         ))
-        _launchAtLoginController = StateObject(wrappedValue: launchAtLoginController)
-        _timeTrackingController = StateObject(wrappedValue: timeTrackingController)
-        _keepAwakeController = StateObject(wrappedValue: keepAwakeController)
-        _settingsNavigationController = StateObject(wrappedValue: SettingsNavigationController())
+        self.launchAtLoginController = launchAtLoginController
+        self.timeTrackingController = timeTrackingController
+        self.keepAwakeController = keepAwakeController
+        settingsNavigationController = SettingsNavigationController()
         self.analytics = analytics
         analytics.recordAppLaunch()
     }
@@ -116,34 +118,34 @@ struct NomadDashboardApp: App {
     /// may claim them, or SwiftUI opens that window instead.
     var body: some Scene {
         MenuBarExtra {
-            DashboardRootView(
-                lifeController: lifeController,
-                nomadsCurrentCity: nomadsCurrentCity,
-                runtimeCoordinator: runtimeCoordinator,
-                snapshotStore: snapshotStore,
-                settingsStore: settingsStore,
-                locationStore: locationStore,
-                launchAtLoginController: launchAtLoginController,
-                timeTrackingController: timeTrackingController,
-                keepAwakeController: keepAwakeController,
-                settingsNavigationController: settingsNavigationController,
-                updatesEnabled: UpdateFeatureConfiguration.isEnabled,
-                analytics: analytics
-            )
+            DashboardWindowSurface(runtimeCoordinator: runtimeCoordinator) {
+                DashboardRootView(
+                    lifeController: lifeController,
+                    nomadsCurrentCity: nomadsCurrentCity,
+                    runtimeCoordinator: runtimeCoordinator,
+                    snapshotStore: snapshotStore,
+                    settingsStore: settingsStore,
+                    locationStore: locationStore,
+                    timeTrackingController: timeTrackingController,
+                    keepAwakeController: keepAwakeController,
+                    settingsNavigationController: settingsNavigationController,
+                    updatesEnabled: UpdateFeatureConfiguration.isEnabled
+                )
+            }
+            .task {
+                if settingsStore.settings.usesDeviceLocation || lifeController.preferences.isAutomaticCollectionEnabled {
+                    locationStore.prepareForWeather()
+                }
+            }
+            .onAppear {
+                analytics.recordPrimaryUIOpened(analyticsEnabled: settingsStore.settings.shareAnonymousAnalytics)
+            }
             .modifier(SceneAppearanceSync(settingsStore: settingsStore))
         } label: {
             MenuBarStatusLabel(
-                snapshot: snapshotStore.snapshot,
-                showMeteredUsageInMenuBar: settingsStore.settings.showMeteredUsageInMenuBar,
-                showsHeadsUp: settingsStore.settings.menuBarShowsHeadsUp,
-                travelProfile: settingsStore.settings.travelProfile,
-                stays: StayInsightInput(
-                    countryDays: snapshotStore.visitedCountryDays,
-                    settings: settingsStore.settings,
-                    currentCountryCode: snapshotStore.snapshot.currentCountryCode
-                ),
-                timeZoneShifts: snapshotStore.timeZoneShifts,
-                isKeepingAwake: keepAwakeController.isActive
+                snapshotStore: snapshotStore,
+                settingsStore: settingsStore,
+                keepAwakeController: keepAwakeController
             )
         }
         .menuBarExtraStyle(.window)
@@ -214,12 +216,10 @@ struct NomadDashboardApp: App {
         .handlesExternalEvents(matching: [])
 
         Window("Trip Planner", id: "trip-planner") {
-            TripPlannerView(
+            TripPlannerWindowContent(
                 settingsStore: settingsStore,
                 snapshotStore: snapshotStore,
-                homeTimeZoneIdentifier: lifeController.preferences.homeTimeZoneIdentifier,
-                openURLAction: ExternalActions.openWebURL,
-                copyTextAction: ExternalActions.copyText
+                lifeController: lifeController
             )
             .modifier(SceneAppearanceSync(settingsStore: settingsStore))
         }
@@ -231,12 +231,28 @@ struct NomadDashboardApp: App {
                 settingsStore: settingsStore,
                 controller: timeTrackingController
             )
-            .background(WindowVisibilityObserver { visible in
-                runtimeCoordinator.setVisible(visible, surface: "time-tracking")
+            .background(WindowVisibilityObserver { visibility in
+                runtimeCoordinator.setVisible(visibility == .visible, surface: "time-tracking")
             })
             .modifier(SceneAppearanceSync(settingsStore: settingsStore))
         }
         .handlesExternalEvents(matching: [])
+    }
+}
+
+private struct TripPlannerWindowContent: View {
+    let settingsStore: AppSettingsStore
+    let snapshotStore: DashboardSnapshotStore
+    @ObservedObject var lifeController: NomadLifeController
+
+    var body: some View {
+        TripPlannerView(
+            settingsStore: settingsStore,
+            snapshotStore: snapshotStore,
+            homeTimeZoneIdentifier: lifeController.preferences.homeTimeZoneIdentifier,
+            openURLAction: ExternalActions.openWebURL,
+            copyTextAction: ExternalActions.copyText
+        )
     }
 }
 

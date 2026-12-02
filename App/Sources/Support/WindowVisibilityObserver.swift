@@ -1,10 +1,16 @@
 import AppKit
 import SwiftUI
 
+enum WindowVisibility {
+    case hidden
+    case occluded
+    case visible
+}
+
 /// SwiftUI can retain MenuBarExtra and Window content after it is ordered out or minimized.
-/// Window occlusion, rather than view appearance, controls display-only work.
+/// Distinguish a window that was ordered out from a presented window covered by another window.
 struct WindowVisibilityObserver: NSViewRepresentable {
-    let onChange: @MainActor (Bool) -> Void
+    let onChange: @MainActor (WindowVisibility) -> Void
 
     func makeNSView(context: Context) -> ObserverView {
         let view = ObserverView()
@@ -21,8 +27,8 @@ struct WindowVisibilityObserver: NSViewRepresentable {
     }
 
     final class ObserverView: NSView {
-        var onChange: (@MainActor (Bool) -> Void)?
-        private var lastVisibility: Bool?
+        var onChange: (@MainActor (WindowVisibility) -> Void)?
+        private var lastVisibility: WindowVisibility?
         private var updateTask: Task<Void, Never>?
 
         override func viewDidMoveToWindow() {
@@ -45,10 +51,14 @@ struct WindowVisibilityObserver: NSViewRepresentable {
             updateTask?.cancel()
             updateTask = Task { @MainActor [weak self] in
                 guard !Task.isCancelled, let self else { return }
-                let visible = window.map { $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible) } ?? false
-                guard lastVisibility != visible else { return }
-                lastVisibility = visible
-                onChange?(visible)
+                let visibility: WindowVisibility = if let window, window.isVisible, !window.isMiniaturized {
+                    window.occlusionState.contains(.visible) ? .visible : .occluded
+                } else {
+                    .hidden
+                }
+                guard lastVisibility != visibility else { return }
+                lastVisibility = visibility
+                onChange?(visibility)
             }
         }
 
@@ -57,7 +67,7 @@ struct WindowVisibilityObserver: NSViewRepresentable {
             updateTask?.cancel()
             let callback = onChange
             onChange = nil
-            Task { @MainActor in callback?(false) }
+            Task { @MainActor in callback?(.hidden) }
         }
     }
 }

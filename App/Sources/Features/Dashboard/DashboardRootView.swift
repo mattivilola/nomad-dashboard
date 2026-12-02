@@ -5,20 +5,40 @@ import NomadCore
 import NomadUI
 import SwiftUI
 
+struct DashboardWindowSurface<Content: View>: View {
+    let runtimeCoordinator: NomadRuntimeCoordinator
+    @ViewBuilder let content: () -> Content
+    @State private var visibility = WindowVisibility.hidden
+
+    var body: some View {
+        Group {
+            if visibility != .hidden {
+                content()
+                    .environment(\.nomadInterfaceActive, visibility == .visible)
+            } else {
+                Color.clear
+            }
+        }
+        .frame(width: DashboardPanelView.panelSize.width, height: DashboardPanelView.panelSize.height)
+        .background(WindowVisibilityObserver { visibility in
+            self.visibility = visibility
+            runtimeCoordinator.setVisible(visibility == .visible, surface: "dashboard")
+        })
+    }
+}
+
 struct DashboardRootView: View {
     @ObservedObject var lifeController: NomadLifeController
-    @ObservedObject var nomadsCurrentCity: NomadsCurrentCityController
+    let nomadsCurrentCity: NomadsCurrentCityController
     let runtimeCoordinator: NomadRuntimeCoordinator
     @State private var showsOfflineEssentials = false
     @ObservedObject var snapshotStore: DashboardSnapshotStore
     @ObservedObject var settingsStore: AppSettingsStore
     @ObservedObject var locationStore: CurrentLocationStore
-    @ObservedObject var launchAtLoginController: LaunchAtLoginController
     @ObservedObject var timeTrackingController: ProjectTimeTrackingController
     @ObservedObject var keepAwakeController: KeepAwakeController
-    @ObservedObject var settingsNavigationController: SettingsNavigationController
+    let settingsNavigationController: SettingsNavigationController
     let updatesEnabled: Bool
-    let analytics: AppAnalytics
 
     @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) private var colorScheme
@@ -30,7 +50,6 @@ struct DashboardRootView: View {
     @State private var lastLocationRefreshLocation: CLLocation?
     /// An arrival briefing the user asked for from the header menu, kept until they dismiss it.
     @State private var reopenedArrival: ArrivalEvent?
-    @State private var isDashboardVisible = false
 
     var body: some View {
         DashboardPanelView(
@@ -137,11 +156,6 @@ struct DashboardRootView: View {
             requestLocationForWiFiNamesAction: handleWiFiSSIDLocationAccess,
             wifiSSIDLocationButtonTitle: wifiSSIDLocationButtonTitle
         )
-        .task {
-            if settingsStore.settings.usesDeviceLocation || lifeController.preferences.isAutomaticCollectionEnabled {
-                locationStore.prepareForWeather()
-            }
-        }
         .sheet(isPresented: $showsOfflineEssentials) { OfflineEssentialsView(store: snapshotStore, settings: settingsStore.settings) }
         .sheet(item: $selectedFuelStation) { station in
             FuelStationPreviewSheet(
@@ -169,16 +183,8 @@ struct DashboardRootView: View {
                 selectedTravelAlertKind = nil
             }
         }
-        .environment(\.nomadInterfaceActive, isDashboardVisible)
-        .background(WindowVisibilityObserver { visible in
-            isDashboardVisible = visible
-            runtimeCoordinator.setVisible(visible, surface: "dashboard")
-        })
         .onDisappear {
             locationRefreshTask?.cancel()
-        }
-        .onAppear {
-            analytics.recordPrimaryUIOpened(analyticsEnabled: settingsStore.settings.shareAnonymousAnalytics)
         }
     }
 
@@ -552,42 +558,42 @@ private struct EmergencyHospitalPreviewSheet: View {
 }
 
 struct MenuBarStatusLabel: View {
-    let snapshot: DashboardSnapshot
-    let showMeteredUsageInMenuBar: Bool
-    let showsHeadsUp: Bool
-    let travelProfile: TravelProfile
-    /// What the stay heads-ups need: the visited days and the stay settings. Local only.
-    let stays: StayInsightInput?
-    /// The recent time zone changes for the jet-lag heads-up. Local only.
-    let timeZoneShifts: [TimeZoneShiftRecord]
-    let isKeepingAwake: Bool
+    @ObservedObject var snapshotStore: DashboardSnapshotStore
+    @ObservedObject var settingsStore: AppSettingsStore
+    @ObservedObject var keepAwakeController: KeepAwakeController
 
     var body: some View {
-        if showsHeadsUp {
+        let snapshot = snapshotStore.snapshot
+        let settings = settingsStore.settings
+        if settings.menuBarShowsHeadsUp {
             // Time-relative heads-up items (rain within the next hours, a holiday starting today) need a periodic re-evaluation.
             TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                label(headsUp: DashboardInsightEngine.insights(
+                label(snapshot: snapshot, showMeteredUsage: settings.showMeteredUsageInMenuBar, headsUp: DashboardInsightEngine.insights(
                     for: snapshot,
                     now: timeline.date,
                     limit: 1,
-                    profile: travelProfile,
-                    stays: stays,
-                    timeZoneShifts: timeZoneShifts
+                    profile: settings.travelProfile,
+                    stays: StayInsightInput(
+                        countryDays: snapshotStore.visitedCountryDays,
+                        settings: settings,
+                        currentCountryCode: snapshot.currentCountryCode
+                    ),
+                    timeZoneShifts: snapshotStore.timeZoneShifts
                 ).first)
             }
         } else {
-            label(headsUp: nil)
+            label(snapshot: snapshot, showMeteredUsage: settings.showMeteredUsageInMenuBar, headsUp: nil)
         }
     }
 
-    private func label(headsUp: DashboardInsight?) -> some View {
+    private func label(snapshot: DashboardSnapshot, showMeteredUsage: Bool, headsUp: DashboardInsight?) -> some View {
         let presentation = snapshot.menuBarStatusPresentation(
-            showMeteredUsage: showMeteredUsageInMenuBar,
+            showMeteredUsage: showMeteredUsage,
             headsUp: headsUp
         )
 
         return HStack(spacing: 6) {
-            if isKeepingAwake {
+            if keepAwakeController.isActive {
                 Image(systemName: "cup.and.heat.waves.fill")
                     .font(.system(size: 11.5, weight: .semibold))
                     .accessibilityLabel("Keeping Mac awake")
