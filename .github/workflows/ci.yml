@@ -13,8 +13,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install toolchain helpers
-        run: brew bundle --file Brewfile --no-upgrade
+      - name: Install SwiftFormat 0.63.0
+        run: |
+          formatter_dir="$RUNNER_TEMP/nomad-swiftformat"
+          mkdir -p "$formatter_dir"
+          curl --fail --silent --show-error --location \
+            https://github.com/nicklockwood/SwiftFormat/releases/download/0.63.0/swiftformat.zip \
+            --output "$formatter_dir/swiftformat.zip"
+          printf '%s  %s\n' \
+            28c7802e11fa5ae113d903066439c6bb1be20a8ac1ad9709c42616a7e273fb0f \
+            "$formatter_dir/swiftformat.zip" | shasum -a 256 -c -
+          unzip -q "$formatter_dir/swiftformat.zip" -d "$formatter_dir"
+          test -x "$formatter_dir/swiftformat"
+          echo "$formatter_dir" >> "$GITHUB_PATH"
 
       - name: Lint Swift sources
         run: ./scripts/lint.sh
