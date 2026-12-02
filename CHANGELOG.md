@@ -17,8 +17,19 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- Reduce memory buildup by releasing the dashboard panel when it closes and limiting interface updates to the windows that need them.
+- _Nothing yet_
 
+
+## [0.22.1] - 2026-12-02
+
+### Changed
+
+- Release dashboard views when the menu bar panel closes
+- Pin SwiftFormat for reproducible release checks
+
+### Fixed
+
+- Reduce memory buildup by releasing the dashboard panel when it closes and limiting interface updates to the windows that need them.
 
 ## [0.22.0] - 2026-11-10
 
